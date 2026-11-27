@@ -53,8 +53,34 @@ CREATE TABLE IF NOT EXISTS 回收匣 (
   状态 TEXT NOT NULL DEFAULT '待回收',
   入匣时 TEXT NOT NULL,
   处置时 TEXT NOT NULL DEFAULT '',
+  版本 INTEGER NOT NULL DEFAULT 1,
   FOREIGN KEY (租约号) REFERENCES 租约(租约号),
   FOREIGN KEY (池键) REFERENCES 资源池(池键)
+);
+CREATE TABLE IF NOT EXISTS 旁路切流册 (
+  册号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  时刻 TEXT NOT NULL,
+  夹具键 TEXT NOT NULL DEFAULT '',
+  回收号 TEXT NOT NULL,
+  租约号 TEXT NOT NULL DEFAULT '',
+  池键 TEXT NOT NULL DEFAULT '',
+  动作 TEXT NOT NULL,
+  指纹 TEXT NOT NULL,
+  匣作废指纹 TEXT NOT NULL DEFAULT '',
+  占用前 INTEGER,
+  占用后 INTEGER,
+  结果 TEXT NOT NULL DEFAULT '成',
+  详情 TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS 作废双写轨 (
+  回收号 TEXT NOT NULL,
+  轨名 TEXT NOT NULL,
+  时刻 TEXT NOT NULL,
+  读引用 TEXT NOT NULL,
+  读值 TEXT NOT NULL DEFAULT '',
+  成败 TEXT NOT NULL,
+  详情 TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (回收号, 轨名)
 );
 CREATE TABLE IF NOT EXISTS 互证报告 (
   报告号 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +119,14 @@ def 初始化库() -> None:
     conn = 连接()
     try:
         conn.executescript(建表)
+        回收列 = [r[1] for r in conn.execute("PRAGMA table_info(回收匣)").fetchall()]
+        if "版本" not in 回收列:
+            conn.execute("ALTER TABLE 回收匣 ADD COLUMN 版本 INTEGER NOT NULL DEFAULT 1")
+
+        切流列 = [r[1] for r in conn.execute("PRAGMA table_info(旁路切流册)").fetchall()]
+        if "匣作废指纹" not in 切流列:
+            conn.execute("ALTER TABLE 旁路切流册 ADD COLUMN 匣作废指纹 TEXT NOT NULL DEFAULT ''")
+            conn.execute("UPDATE 旁路切流册 SET 匣作废指纹=指纹 WHERE 匣作废指纹=''")
         n = conn.execute("SELECT COUNT(*) FROM 用户").fetchone()[0]
         if n == 0:
             conn.execute(

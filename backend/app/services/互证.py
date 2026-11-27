@@ -11,7 +11,28 @@ def 跑一次() -> dict:
         生效 = conn.execute(
             "SELECT COUNT(*) FROM 租约 WHERE 状态 IN ('生效中','已续约')"
         ).fetchone()[0]
-        待回收 = conn.execute("SELECT COUNT(*) FROM 回收匣 WHERE 状态='待回收'").fetchone()[0]
+
+        # 现行面只读当前状态：已作废是终态影子，不得进入待回收引用列表。
+        待回收单号 = [
+            r[0]
+            for r in conn.execute(
+                "SELECT 回收号 FROM 回收匣 WHERE 状态='待回收' ORDER BY 回收号"
+            ).fetchall()
+        ]
+        已作废单号 = [
+            r[0]
+            for r in conn.execute(
+                "SELECT 回收号 FROM 回收匣 WHERE 状态='已作废' ORDER BY 回收号"
+            ).fetchall()
+        ]
+        已回收单号 = [
+            r[0]
+            for r in conn.execute(
+                "SELECT 回收号 FROM 回收匣 WHERE 状态='已回收' ORDER BY 回收号"
+            ).fetchall()
+        ]
+        待回收 = len(待回收单号)
+
         池已占合计 = conn.execute("SELECT COALESCE(SUM(已占),0) FROM 资源池").fetchone()[0]
         占用按租约 = conn.execute(
             "SELECT COUNT(*) FROM 租约 WHERE 状态 IN ('生效中','已续约','待生效')"
@@ -57,6 +78,14 @@ def 跑一次() -> dict:
             "租约总数": 租约总数,
             "生效中数": 生效,
             "待回收数": 待回收,
+            "待回收单号": 待回收单号,
+            "待回收列表": 待回收单号,
+            "待回收引用": 待回收单号,
+            "已作废单号": 已作废单号,
+            "已作废列表": 已作废单号,
+            "已作废引用": 已作废单号,
+            "已回收单号": 已回收单号,
+            "已回收列表": 已回收单号,
             "池已占合计": 池已占合计,
             "按租约计占用": 占用按租约,
         }

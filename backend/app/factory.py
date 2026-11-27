@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from app import seed
 from app.services import 会话, 互证, 回收, 台账, 夹具, 租约, 续约, 说明, 资源
@@ -16,6 +17,14 @@ _STATIC = Path(__file__).resolve().parent / "static"
 
 def _未登录():
     return JSONResponse({"错误": "未登录"}, status_code=401)
+
+
+def _冲突响应(e: Exception):
+    return JSONResponse(
+        {"ok": False, "错误": str(e), "冲突": True, "请回刷": True},
+        status_code=409,
+        headers={"HX-Refresh": "true", "X-Refresh-Required": "true"},
+    )
 
 
 def create_app() -> FastAPI:
@@ -132,9 +141,9 @@ def create_app() -> FastAPI:
     def api_租约列表(状态: str | None = None):
         return 说明.租约列表(状态)
 
-    @app.get("/api/租约/{租约号}")
-    def api_租约一条(租约号: str):
-        row = 说明.租约一条(租约号)
+    @app.get("/api/租约/{lease_id}")
+    def api_租约一条(lease_id: str):
+        row = 说明.租约一条(lease_id)
         if not row:
             return JSONResponse({"错误": "无此租约"}, status_code=404)
         return row
@@ -189,7 +198,9 @@ def create_app() -> FastAPI:
     async def api_回收确认(request: Request):
         body = await request.json()
         try:
-            return 回收.确认回收(body["回收号"])
+            return await run_in_threadpool(回收.确认回收, body["回收号"])
+        except 回收.冲突Error as e:
+            return _冲突响应(e)
         except (KeyError, ValueError) as e:
             return JSONResponse({"错误": str(e)}, status_code=400)
 
@@ -197,7 +208,14 @@ def create_app() -> FastAPI:
     async def api_回收作废(request: Request):
         body = await request.json()
         try:
-            return 回收.作废(body["回收号"], body.get("原因", "误回收"))
+            return await run_in_threadpool(
+                回收.作废,
+                body["回收号"],
+                body.get("原因", "误回收"),
+                body.get("夹具键") or "作废冲突",
+            )
+        except 回收.冲突Error as e:
+            return _冲突响应(e)
         except (KeyError, ValueError) as e:
             return JSONResponse({"错误": str(e)}, status_code=400)
 

@@ -86,26 +86,34 @@ def 激活(租约号: str) -> dict:
         conn.close()
 
 
-def 标记回收(租约号: str) -> dict:
+def 标记回收(租约号: str, conn=None) -> dict:
     租约号 = 校验.租约号(租约号)
-    conn = 连接()
+    自有连接 = conn is None
+    conn = conn or 连接()
     try:
         row = conn.execute("SELECT * FROM 租约 WHERE 租约号=?", (租约号,)).fetchone()
         if not row:
             raise ValueError("无此租约")
-        if row["状态"] == "已回收":
-            return dict(row)
-        池键 = row["池键"]
-        conn.execute(
-            "UPDATE 租约 SET 状态='已回收', 更新时=? WHERE 租约号=?",
-            (校验.此刻(), 租约号),
-        )
-        资源.释放一格(池键)
-        _留痕(conn, "租约已回收", 租约号, 池键)
-        conn.commit()
-        return 说明.租约一条(租约号)
+        if row["状态"] != "已回收":
+            池键 = row["池键"]
+            conn.execute(
+                "UPDATE 租约 SET 状态='已回收', 更新时=? WHERE 租约号=?",
+                (校验.此刻(), 租约号),
+            )
+            # 必须复用外层事务连接；另开连接会与回收单的未提交写事务互锁。
+            资源.释放一格(池键, conn=conn)
+            _留痕(conn, "租约已回收", 租约号, 池键)
+        if 自有连接:
+            conn.commit()
+        out = conn.execute("SELECT * FROM 租约 WHERE 租约号=?", (租约号,)).fetchone()
+        return dict(out)
+    except Exception:
+        if 自有连接:
+            conn.rollback()
+        raise
     finally:
-        conn.close()
+        if 自有连接:
+            conn.close()
 
 
 def 扫描逾期() -> list:

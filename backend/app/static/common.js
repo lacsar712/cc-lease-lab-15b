@@ -16,7 +16,13 @@ const 租约台 = {
     });
     const data = await r.json();
     if (r.status === 401) location.href = '/login';
-    if (!r.ok) throw new Error(data.错误 || '请求失败');
+    if (!r.ok) {
+      const err = new Error(data.错误 || '请求失败');
+      err.status = r.status;
+      err.冲突 = r.status === 409 || Boolean(data.冲突);
+      err.请回刷 = Boolean(data.请回刷);
+      throw err;
+    }
     return data;
   },
   安全文本(s) {

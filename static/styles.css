@@ -129,6 +129,8 @@ input, select, textarea {
 .表单行 .项 { flex: 1; min-width: 160px; }
 .说明 { font-size: 13px; color: var(--线); line-height: 1.55; }
 .消息 { color: var(--险); font-size: 13px; min-height: 1.2em; }
+.消息[data-kind="ok"] { color: #15803d; }
+.消息[data-kind="error"] { color: var(--险); }
 .工具条 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 pre.输出 {
   background: #0f172a;

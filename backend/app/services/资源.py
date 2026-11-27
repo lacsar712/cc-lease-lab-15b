@@ -82,8 +82,10 @@ def 改启用(池键: str, 启用: bool) -> dict:
         conn.close()
 
 
-def 预占一格(池键: str) -> None:
-    conn = 连接()
+def 预占一格(池键: str, conn=None) -> None:
+    """原子预占；传入 conn 时加入调用方事务，由调用方提交/回滚。"""
+    自有连接 = conn is None
+    conn = conn or 连接()
     try:
         row = conn.execute(
             "SELECT 容量,已占,启用 FROM 资源池 WHERE 池键=?", (池键,)
@@ -92,31 +94,55 @@ def 预占一格(池键: str) -> None:
             raise ValueError("无此资源池")
         if not int(row["启用"]):
             raise ValueError("资源池未启用")
-        已占 = int(row["已占"])
-        容量 = int(row["容量"])
         规 = 说明.租账规()
-        if 规.get("允许超额申领") != "1" and 已占 >= 容量:
+        允许超额 = 规.get("允许超额申领") == "1"
+        if not 允许超额 and int(row["已占"]) >= int(row["容量"]):
             raise ValueError("资源池已满")
-        conn.execute(
-            "UPDATE 资源池 SET 已占=已占+1, 更新时=? WHERE 池键=?",
-            (校验.此刻(), 池键),
-        )
-        conn.commit()
+
+        # 条件原子自增，避免并发申领/释放时用旧 Python 值覆盖新占用。
+        if 允许超额:
+            cur = conn.execute(
+                "UPDATE 资源池 SET 已占=已占+1, 更新时=? WHERE 池键=?",
+                (校验.此刻(), 池键),
+            )
+        else:
+            cur = conn.execute(
+                """UPDATE 资源池
+                   SET 已占=已占+1, 更新时=?
+                   WHERE 池键=? AND 已占 < 容量""",
+                (校验.此刻(), 池键),
+            )
+        if cur.rowcount != 1:
+            raise ValueError("资源池已满")
+        if 自有连接:
+            conn.commit()
+    except Exception:
+        if 自有连接:
+            conn.rollback()
+        raise
     finally:
-        conn.close()
+        if 自有连接:
+            conn.close()
 
 
-def 释放一格(池键: str) -> None:
-    conn = 连接()
+def 释放一格(池键: str, conn=None) -> None:
+    """原子释放；传入 conn 时加入调用方事务，绝不反向加回占用。"""
+    自有连接 = conn is None
+    conn = conn or 连接()
     try:
-        row = conn.execute("SELECT 已占 FROM 资源池 WHERE 池键=?", (池键,)).fetchone()
+        row = conn.execute("SELECT 池键 FROM 资源池 WHERE 池键=?", (池键,)).fetchone()
         if not row:
             return
-        已占 = max(0, int(row["已占"]) - 1)
         conn.execute(
-            "UPDATE 资源池 SET 已占=?, 更新时=? WHERE 池键=?",
-            (已占, 校验.此刻(), 池键),
+            "UPDATE 资源池 SET 已占=MAX(0, 已占-1), 更新时=? WHERE 池键=?",
+            (校验.此刻(), 池键),
         )
-        conn.commit()
+        if 自有连接:
+            conn.commit()
+    except Exception:
+        if 自有连接:
+            conn.rollback()
+        raise
     finally:
-        conn.close()
+        if 自有连接:
+            conn.close()
